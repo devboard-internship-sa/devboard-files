@@ -1,6 +1,6 @@
 import json
 from datetime import timedelta
-from typing import List, Optional
+from typing import Generator, List, Optional
 
 from minio import Minio, S3Error
 from minio.datatypes import Object
@@ -120,3 +120,22 @@ class MinioStorageService:
             return object_keys
 
         return failed_keys
+
+    def stream_object_chunks(
+        self, bucket: str, object_key: str, chunk_size: int = 64 * 1024
+    ) -> Generator[bytes, None, None]:
+        """
+        Generator yielding fixed-size byte chunks without reading the full object into memory.
+        Used for single-pass hashing or magic-byte validation.
+        """
+        response = None
+        try:
+            response = self.client.get_object(
+                bucket_name=bucket, object_name=object_key
+            )
+            for chunk in response.stream(chunk_size):
+                yield chunk
+        finally:
+            if response:
+                response.close()
+                response.release_conn()

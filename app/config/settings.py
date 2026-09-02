@@ -16,8 +16,7 @@ class Settings(BaseSettings):
     MINIO_BUCKET_NAME: str = Field(default="file-uploads", max_length=30)
     MINIO_SECURE: bool
 
-    UPLOAD_URL_TTL_MIN: int = Field(default=15)
-    DOWNLOAD_URL_TTL_MIN: int = Field(default=15)
+    PRESIGNED_EXPIRY_SECONDS: int = 900
 
     SQL_ECHO: bool = Field(default=False)
 
