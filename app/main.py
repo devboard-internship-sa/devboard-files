@@ -1,9 +1,22 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config.minio import get_storage_service
 from app.config.settings import settings
+from app.routers.files import router as files_router
 
-app = FastAPI(title="DevBoard Files")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    storage_service = get_storage_service()
+    storage_service.verify_bucket_security(settings.MINIO_BUCKET_NAME)
+
+    yield
+
+
+app = FastAPI(title="DevBoard Files", lifespan=lifespan)
 
 origins = [settings.DEVBOARD_ISSUE_TRACKER_URL]
 
@@ -14,6 +27,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(files_router)
 
 
 @app.get("/")
