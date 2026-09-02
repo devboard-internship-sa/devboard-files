@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     MINIO_SECURE: bool
 
     PRESIGNED_EXPIRY_SECONDS: int = 900
+    MAX_FILE_SIZE_BYTES: int = 5 * 1024 * 1024
 
     SQL_ECHO: bool = Field(default=False)
 

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.minio import get_storage_service
 from app.config.settings import settings
+from app.routers.files import router as files_router
 
 
 @asynccontextmanager
@@ -26,6 +27,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(files_router)
 
 
 @app.get("/")

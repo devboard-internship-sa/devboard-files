@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.config.settings import settings
 from app.models import UploadStatus
 
 
@@ -13,6 +14,12 @@ class FileUploadRequest(BaseModel):
     entity_type: str = Field(..., max_length=50)
     entity_id: uuid.UUID
     uploader_id: uuid.UUID
+    declared_size_bytes: int = Field(
+        ...,
+        gt=0,
+        le=settings.MAX_FILE_SIZE_BYTES,
+        description="Declared file size in bytes (maximum 5MB allowed)",
+    )
     metadata: Optional[Dict[str, Any]] = Field(
         default_factory=dict,
     )
