@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, Dict, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import File, UploadStatus
@@ -78,3 +78,8 @@ class FileRepository:
             )
         )
         return result.scalars().first()
+
+    async def delete_file(self, file_id: uuid.UUID) -> bool:
+        result = await self.db.execute(delete(File).where(File.id == file_id))
+        await self.db.commit()
+        return result.rowcount > 0

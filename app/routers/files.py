@@ -1,6 +1,7 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.database import get_db
@@ -36,3 +37,47 @@ async def confirm_file_upload(
     """Confirm direct client upload completion and run security scans"""
     file_service = FileService(db, storage)
     return await file_service.confirm_file_upload(file_id=file_id)
+
+
+@router.get("/{file_id}", response_model=FileRead, status_code=status.HTTP_200_OK)
+async def get_file_data(
+    file_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """Retrieve database metadata for a file record."""
+    file_service = FileService(db, storage)
+    return await file_service.get_file_data(file_id=file_id)
+
+
+@router.delete(
+    "/{file_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response
+)
+async def delete_file(
+    file_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """Delete a file from storage first, then remove its database metadata."""
+    file_service = FileService(db, storage)
+    await file_service.delete_file(file_id=file_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/{file_id}/download",
+    status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    response_class=RedirectResponse,
+)
+async def download_file(
+    file_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """Redirect client to a presigned GET URL to download the completed file."""
+    file_service = FileService(db, storage)
+    download_url = await file_service.get_download_url(file_id=file_id)
+    return RedirectResponse(
+        url=download_url,
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )

@@ -171,3 +171,57 @@ class FileService:
         )
 
         return updated_file
+
+    async def get_file_data(self, file_id: uuid.UUID) -> FileRead:
+        """Fetch metadata for a file record by its ID."""
+        file = await self.repo.get_by_id(file_id)
+        if not file or file.status != UploadStatus.COMPLETED:
+            raise HTTPException(
+                detail="File not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        return file
+
+    async def get_download_url(self, file_id: uuid.UUID) -> str:
+        """Validate completed status and generate a presigned download GET URL."""
+        file = await self.repo.get_by_id(file_id)
+        if not file or file.status != UploadStatus.COMPLETED:
+            raise HTTPException(
+                detail="File not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        return await asyncio.to_thread(
+            self.storage.generate_presigned_get_url,
+            file.bucket_name,
+            file.object_key,
+            settings.PRESIGNED_EXPIRY_SECONDS,
+        )
+
+    async def delete_file(self, file_id: uuid.UUID) -> None:
+        """Look up file recors, delete the object from MinIO storage first, then
+        remove the database row"""
+        file = await self.repo.get_by_id(file_id)
+        if not file or file.status != UploadStatus.COMPLETED:
+            raise HTTPException(
+                detail="File not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if file.status == UploadStatus.COMPLETED or file.object_key:
+            deleted = await asyncio.to_thread(
+                self.storage.delete_object, file.bucket_name, file.object_key
+            )
+
+            if not deleted:
+                logger.warning(
+                    f"Failed to delete MinIO object '{file.object_key}' in bucket '{file.bucket_name}' "
+                    f"for file_id '{file_id}'. Aborting DB deletion to prevent orphaned objects."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail="Failed to delete file from object storage. Please try again later.",
+                )
+
+        await self.repo.delete_file(file_id)
