@@ -84,6 +84,35 @@ class FileRepository:
         await self.db.commit()
         return result.rowcount > 0
 
+    async def get_object_keys_by_file_ids(self, file_ids: List[uuid.UUID]) -> List[str]:
+        """Fetch distinct object keys for the given file_ids."""
+        result = await self.db.execute(
+            select(File.object_key).where(File.id.in_(file_ids)).distinct()
+        )
+        return list(result.scalars().all())
+
+    async def get_object_keys_by_entity_ids(
+        self, entity_type: str, entity_ids: List[uuid.UUID]
+    ) -> List[str]:
+        """Fetch distinct object keys for the given entity_type and entity_ids."""
+        result = await self.db.execute(
+            select(File.object_key)
+            .where(File.entity_type == entity_type, File.entity_id.in_(entity_ids))
+            .distinct()
+        )
+        return list(result.scalars().all())
+
+    async def bulk_delete_by_object_keys(self, object_keys: List[str]) -> int:
+        """Delete file records matching the provided object keys."""
+        if not object_keys:
+            return 0
+
+        result = await self.db.execute(
+            delete(File).where(File.object_key.in_(object_keys))
+        )
+        await self.db.commit()
+        return result.rowcount
+
     async def list_filtered_files(
         self,
         entity_type: str,
