@@ -1,4 +1,5 @@
 import json
+import urllib
 from datetime import timedelta
 from typing import Generator, List, Optional
 
@@ -64,15 +65,33 @@ class MinioStorageService:
         )
 
     def generate_presigned_get_url(
-        self, bucket: str, object_key: str, expires_seconds: int = 900
+        self,
+        bucket: str,
+        object_key: str,
+        expires_seconds: int = 900,
+        filename: Optional[str] = None,
+        inline: bool = False,
     ) -> str:
         """
         Generates a presigned URL for secure object downloads.
+        Overrides Content-Disposition so the downloaded file uses original_filename.
         """
+
+        extra_query_params = {}
+        if filename:
+            disposition_type = "inline" if inline else "attachment"
+            safe_filename = filename.replace('"', '\\"')
+            encoded_filename = urllib.parse.quote(filename)
+
+            extra_query_params["response-content-disposition"] = (
+                f"{disposition_type}; filename=\"{safe_filename}\"; filename*=UTF-8''{encoded_filename}"
+            )
+
         return self.client.presigned_get_object(
             bucket_name=bucket,
             object_name=object_key,
             expires=timedelta(seconds=expires_seconds),
+            extra_query_params=extra_query_params if extra_query_params else None,
         )
 
     def stat_object(self, bucket: str, object_key: str) -> Optional[Object]:

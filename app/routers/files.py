@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import RedirectResponse
@@ -10,6 +10,8 @@ from app.config.internal import verify_internal_service_key
 from app.config.minio import get_storage_service
 from app.models.file import UploadStatus
 from app.schemas.files import (
+    BulkDownloadUrlRequest,
+    FileDownloadUrl,
     FileListResponse,
     FileRead,
     FileUploadRequest,
@@ -83,6 +85,23 @@ async def create_upload_url(
 
 
 @router.post(
+    "/download-urls",
+    response_model=List[FileDownloadUrl],
+    status_code=status.HTTP_200_OK,
+)
+async def get_bulk_download_urls(
+    payload: BulkDownloadUrlRequest,
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """
+    Generate presigned URLs for multiple files in a single call.
+    """
+    file_service = FileService(db, storage)
+    return await file_service.get_bulk_download_urls(payload=payload)
+
+
+@router.post(
     "/{file_id}/confirm", response_model=FileRead, status_code=status.HTTP_200_OK
 )
 async def confirm_file_upload(
@@ -127,12 +146,16 @@ async def delete_file(
 )
 async def download_file(
     file_id: uuid.UUID,
+    inline: bool = Query(
+        default=True,
+        description="If True, preview the file in browser/Swagger. If False, force download.",
+    ),
     db: AsyncSession = Depends(get_db),
     storage: MinioStorageService = Depends(get_storage_service),
 ):
-    """Redirect client to a presigned GET URL to download the completed file."""
+    """Redirect client to a presigned GET URL to view or download the file."""
     file_service = FileService(db, storage)
-    download_url = await file_service.get_download_url(file_id=file_id)
+    download_url = await file_service.get_download_url(file_id=file_id, inline=inline)
     return RedirectResponse(
         url=download_url,
         status_code=status.HTTP_307_TEMPORARY_REDIRECT,

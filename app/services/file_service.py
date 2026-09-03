@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
 
 import magic
 from fastapi import HTTPException, status
@@ -13,6 +13,10 @@ from app.config.settings import settings
 from app.models import UploadStatus
 from app.repositories.file_repository import FileRepository
 from app.schemas.files import (
+    BulkDeleteByEntityRequest,
+    BulkDeleteByIdsRequest,
+    BulkDownloadUrlRequest,
+    FileDownloadUrl,
     FileListResponse,
     FileRead,
     FileUploadRequest,
@@ -189,7 +193,7 @@ class FileService:
 
         return file
 
-    async def get_download_url(self, file_id: uuid.UUID) -> str:
+    async def get_download_url(self, file_id: uuid.UUID, inline: bool = True) -> str:
         """Validate completed status and generate a presigned download GET URL."""
         file = await self.repo.get_by_id(file_id)
         if not file or file.status != UploadStatus.COMPLETED:
@@ -198,12 +202,44 @@ class FileService:
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        return await asyncio.to_thread(
-            self.storage.generate_presigned_get_url,
+        return self.storage.generate_presigned_get_url(
             file.bucket_name,
             file.object_key,
             settings.PRESIGNED_EXPIRY_SECONDS,
+            file.original_filename,
+            inline,
         )
+
+    async def get_bulk_download_urls(
+        self, payload: BulkDownloadUrlRequest
+    ) -> List[FileDownloadUrl]:
+        """
+        Fetches completed files and generates presigned URLs in a single loop.
+        Silently skips missing or non-completed files.
+        """
+        files = await self.repo.get_completed_by_ids(payload.file_ids)
+
+        expires_at = datetime.now(timezone.utc) + timedelta(
+            seconds=settings.PRESIGNED_EXPIRY_SECONDS
+        )
+
+        response_items = []
+
+        for file in files:
+            download_url = self.storage.generate_presigned_get_url(
+                file.bucket_name,
+                file.object_key,
+                settings.PRESIGNED_EXPIRY_SECONDS,
+                file.original_filename,
+                payload.inline,
+            )
+            response_items.append(
+                FileDownloadUrl(
+                    file_id=file.id, download_url=download_url, expires_at=expires_at
+                )
+            )
+
+        return response_items
 
     async def delete_file(self, file_id: uuid.UUID) -> None:
         """Look up file recors, delete the object from MinIO storage first, then
@@ -257,3 +293,66 @@ class FileService:
             limit=limit,
             offset=offset,
         )
+
+    async def bulk_delete_by_files_ids(self, payload: BulkDeleteByIdsRequest) -> None:
+        """
+        Bulk remove objects from MinIO first, then remove successful items from DB.
+        Keys that fail MinIO deletion are skipped in the DB delete to allow retries.
+        """
+        object_keys = await self.repo.get_object_keys_by_file_ids(payload.file_ids)
+        if not object_keys:
+            raise HTTPException(
+                detail="No files found matching the provided IDs.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        failed_keys = await asyncio.to_thread(
+            self.storage.bulk_delete_objects, settings.MINIO_BUCKET_NAME, object_keys
+        )
+
+        successful_keys = list(set(object_keys) - set(failed_keys))
+
+        if failed_keys:
+            logger.warning(
+                f"Bulk delete encountered errors for {len(failed_keys)}/{len(object_keys)} objects."
+            )
+
+        if not successful_keys:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to delete files from object storage. Database records retained.",
+            )
+
+        await self.repo.bulk_delete_by_object_keys(successful_keys)
+
+    async def bulk_delete_by_entity_ids(
+        self, payload: BulkDeleteByEntityRequest
+    ) -> None:
+        """
+        Bulk remove objects belonging to entities from MinIO first,
+        then remove successful items from the database.
+        """
+        object_keys = await self.repo.get_object_keys_by_entity_ids(
+            entity_type=payload.entity_type, entity_ids=payload.entity_ids
+        )
+        if not object_keys:
+            return
+
+        failed_keys = await asyncio.to_thread(
+            self.storage.bulk_delete_objects, settings.MINIO_BUCKET_NAME, object_keys
+        )
+
+        successful_keys = list(set(object_keys) - set(failed_keys))
+
+        if failed_keys:
+            logger.warning(
+                f"Bulk cleanup encountered errors for {len(failed_keys)}/{len(object_keys)} objects."
+            )
+
+        if not successful_keys:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Failed to delete files from object storage. Database records retained.",
+            )
+
+        await self.repo.bulk_delete_by_object_keys(successful_keys)

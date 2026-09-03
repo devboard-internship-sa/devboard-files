@@ -39,6 +39,12 @@ class UploadUrlResponse(BaseModel):
     expires_at: datetime
 
 
+class FileDownloadUrl(BaseModel):
+    file_id: uuid.UUID
+    download_url: str
+    expires_at: datetime
+
+
 class FileRead(BaseModel):
     id: uuid.UUID
     original_filename: str
@@ -71,3 +77,8 @@ class BulkDeleteByIdsRequest(BaseModel):
 class BulkDeleteByEntityRequest(BaseModel):
     entity_type: str = Field(..., max_length=50)
     entity_ids: List[uuid.UUID]
+
+
+class BulkDownloadUrlRequest(BaseModel):
+    file_ids: List[uuid.UUID] = Field(..., min_length=1, max_length=100)
+    inline: bool = Field(default=True)
