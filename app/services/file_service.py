@@ -1,12 +1,17 @@
+import asyncio
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import magic
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config.logging import logger
 from app.config.settings import settings
+from app.models import UploadStatus
 from app.repositories.file_repository import FileRepository
-from app.schemas.files import FileUploadRequest, UploadUrlResponse
+from app.schemas.files import FileRead, FileUploadRequest, UploadUrlResponse
 from app.services.filename_utils import generate_object_key
 from app.services.minio_service import MinioStorageService
 
@@ -17,17 +22,43 @@ class FileService:
         self.storage = storage
         self.repo = FileRepository(db=db)
 
+    def _process_stream_chunks(self, bucket: str, object_key: str) -> tuple[str, str]:
+        """Streams MinIO object chuncks in a single pass to compute SHA-256 and detect MIME"""
+        hasher = hashlib.sha256()
+        mime_detector = magic.Magic(mime=True)
+        detected_mime = None
+
+        header_buffer = bytearray()
+        MAGIC_BUFFER_SIZE = 4 * 1024
+
+        for chunck in self.storage.stream_object_chunks(bucket, object_key):
+            hasher.update(chunck)
+            if detected_mime is None:
+                header_buffer.extend(chunck)
+                if len(header_buffer) >= MAGIC_BUFFER_SIZE:
+                    detected_mime = mime_detector.from_buffer(bytes(header_buffer))
+
+        if detected_mime is None:
+            if header_buffer:
+                detected_mime = mime_detector.from_buffer(bytes(header_buffer))
+            else:
+                detected_mime = "application/x-empty"
+
+        checksum_sha256 = hasher.hexdigest()
+        return detected_mime, checksum_sha256
+
     async def create_upload_url(self, payload: FileUploadRequest) -> UploadUrlResponse:
         """
         Validates declared file size, constructs object key, persists the initial record
         and generates a presigned S3 PUT URL expiring in 15 min.
         """
         if payload.declared_size_bytes > settings.MAX_FILE_SIZE_BYTES:
+            max_mb = round(settings.MAX_FILE_SIZE_BYTES / (1024 * 1024), 2)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"File size exceeds maximum allowed limit of {settings.MAX_FILE_SIZE_BYTES} MB.",
+                detail=f"File size exceeds maximum allowed limit of {max_mb} MB.",
             )
-        
+
         file_id = uuid.uuid4()
         object_key = generate_object_key(
             entity_type=payload.entity_type,
@@ -58,3 +89,85 @@ class FileService:
             upload_url=upload_url,
             expires_at=expires_at,
         )
+
+    async def confirm_file_upload(self, file_id: uuid.UUID) -> FileRead:
+        """
+        Validates the completed upload in storage, performs MIME detection,
+        SHA-256 integrity checks and updates the file record to completed.
+        """
+        file = await self.repo.get_by_id(file_id)
+        if not file:
+            raise HTTPException(
+                detail="File not found.",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        if file.status == UploadStatus.COMPLETED:
+            raise HTTPException(
+                detail="File has already been confirmed and completed.",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        stat = await asyncio.to_thread(
+            self.storage.stat_object,
+            bucket=file.bucket_name,
+            object_key=file.object_key,
+        )
+        if not stat:
+            await self.repo.mark_failed(file_id)
+            raise HTTPException(
+                detail="Upload not found in storage. Client did not complete upload.",
+                status_code=status.HTTP_409_CONFLICT,
+            )
+
+        if stat.size > settings.MAX_FILE_SIZE_BYTES:
+            await asyncio.to_thread(
+                self.storage.delete_object,
+                bucket=file.bucket_name,
+                object_key=file.object_key,
+            )
+            await self.repo.mark_failed(file_id)
+            max_mb = round(settings.MAX_FILE_SIZE_BYTES / (1024 * 1024), 2)
+            raise HTTPException(
+                detail=f"Actual uploaded file size ({round(stat.size / (1024 * 1024), 2)} MB)"
+                f" exceeds maximum allowed limit of {max_mb} MB.",
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            )
+
+        try:
+            detected_mime, checksum = await asyncio.to_thread(
+                self._process_stream_chunks, file.bucket_name, file.object_key
+            )
+        except Exception as exc:
+            await self.repo.mark_failed(file_id)
+            raise HTTPException(
+                detail=f"Failed to process object stream: {str(exc)}",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        if detected_mime != file.declared_content_type:
+            await asyncio.to_thread(
+                self.storage.delete_object,
+                bucket=file.bucket_name,
+                object_key=file.object_key,
+            )
+            await self.repo.mark_failed(file_id)
+            raise HTTPException(
+                detail=f"MIME mismatch. Declared '{file.declared_content_type}', but detected '{detected_mime}'.",
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            )
+
+        existing = await self.repo.find_completed_by_checksum(checksum, file_id)
+        if existing:
+            logger.info(
+                f"Duplicate content detected: file {file_id} matches checksum of {existing.id}"
+            )
+
+        updated_file = await self.repo.complete_upload(
+            file_id=file_id,
+            file_size_bytes=stat.size,
+            detected_content_type=detected_mime,
+            checksum_sha256=checksum,
+        )
+
+        return updated_file
