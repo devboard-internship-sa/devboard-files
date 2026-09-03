@@ -1,7 +1,7 @@
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import File, UploadStatus
@@ -83,3 +83,41 @@ class FileRepository:
         result = await self.db.execute(delete(File).where(File.id == file_id))
         await self.db.commit()
         return result.rowcount > 0
+
+    async def list_filtered_files(
+        self,
+        entity_type: str,
+        entity_id: uuid.UUID,
+        uploader_id: Optional[uuid.UUID] = None,
+        status: Optional[UploadStatus] = UploadStatus.COMPLETED,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> Tuple[List[File], int]:
+        """
+        Builds filtered query using indices (entity_type, entity_id, uploader_id, status)
+        and returns both the page items and the total matching count.
+        """
+        filters = [
+            File.entity_type == entity_type,
+            File.entity_id == entity_id,
+        ]
+
+        if status is not None:
+            filters.append(File.status == status)
+
+        if uploader_id is not None:
+            filters.append(File.uploader_id == uploader_id)
+
+        count_query = select(func.count()).select_from(File).where(*filters)
+        total_count = await self.db.execute(count_query)
+
+        items_query = (
+            select(File)
+            .where(*filters)
+            .order_by(File.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        items = await self.db.execute(items_query)
+
+        return list(items.scalars().all()), total_count.scalar_one()

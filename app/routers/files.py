@@ -1,16 +1,72 @@
 import uuid
+from typing import Optional
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.database import get_db
+from app.config.internal import verify_internal_service_key
 from app.config.minio import get_storage_service
-from app.schemas.files import FileRead, FileUploadRequest, UploadUrlResponse
+from app.models.file import UploadStatus
+from app.schemas.files import (
+    FileListResponse,
+    FileRead,
+    FileUploadRequest,
+    UploadUrlResponse,
+)
 from app.services.file_service import FileService
 from app.services.minio_service import MinioStorageService
 
-router = APIRouter(prefix="/api/files", tags=["Files"])
+router = APIRouter(
+    prefix="/api/files",
+    tags=["Files"],
+    dependencies=[Depends(verify_internal_service_key)],
+)
+
+
+@router.get("", response_model=FileListResponse, status_code=status.HTTP_200_OK)
+async def list_files(
+    entity_type: str = Query(
+        ...,
+        description="Filter by owner entity type (e.g., 'ticket', 'comment')",
+    ),
+    entity_id: uuid.UUID = Query(
+        ...,
+        description="Filter by owner entity UUID",
+    ),
+    uploader_id: Optional[uuid.UUID] = Query(
+        default=None,
+        description="Filter by the user who uploaded the file",
+    ),
+    status: Optional[UploadStatus] = Query(
+        default=UploadStatus.COMPLETED,
+        description="Filter by upload status (defaults to completed)",
+    ),
+    limit: int = Query(
+        default=20,
+        ge=1,
+        le=100,
+        description="Maximum number of items to return (1-100)",
+    ),
+    offset: int = Query(
+        default=0,
+        ge=0,
+        description="Number of items to skip for pagination",
+    ),
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """Retrieve all file records filtered by entity, status, and uploader."""
+    file_service = FileService(db, storage)
+    return await file_service.list_filtered_files(
+        entity_type=entity_type,
+        entity_id=entity_id,
+        uploader_id=uploader_id,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(
