@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import RedirectResponse
@@ -10,6 +10,8 @@ from app.config.internal import verify_internal_service_key
 from app.config.minio import get_storage_service
 from app.models.file import UploadStatus
 from app.schemas.files import (
+    BulkDownloadUrlRequest,
+    FileDownloadUrl,
     FileListResponse,
     FileRead,
     FileUploadRequest,
@@ -80,6 +82,23 @@ async def create_upload_url(
     """Validate upload request, create pending file entry and return presigned PUT URL."""
     file_service = FileService(db, storage)
     return await file_service.create_upload_url(payload=payload)
+
+
+@router.post(
+    "/download-urls",
+    response_model=List[FileDownloadUrl],
+    status_code=status.HTTP_200_OK,
+)
+async def get_bulk_download_urls(
+    payload: BulkDownloadUrlRequest,
+    db: AsyncSession = Depends(get_db),
+    storage: MinioStorageService = Depends(get_storage_service),
+):
+    """
+    Generate presigned URLs for multiple files in a single call.
+    """
+    file_service = FileService(db, storage)
+    return await file_service.get_bulk_download_urls(payload=payload)
 
 
 @router.post(

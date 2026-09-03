@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import List, Optional
 
 import magic
 from fastapi import HTTPException, status
@@ -15,6 +15,8 @@ from app.repositories.file_repository import FileRepository
 from app.schemas.files import (
     BulkDeleteByEntityRequest,
     BulkDeleteByIdsRequest,
+    BulkDownloadUrlRequest,
+    FileDownloadUrl,
     FileListResponse,
     FileRead,
     FileUploadRequest,
@@ -200,14 +202,44 @@ class FileService:
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-        return await asyncio.to_thread(
-            self.storage.generate_presigned_get_url,
+        return self.storage.generate_presigned_get_url(
             file.bucket_name,
             file.object_key,
             settings.PRESIGNED_EXPIRY_SECONDS,
             file.original_filename,
             inline,
         )
+
+    async def get_bulk_download_urls(
+        self, payload: BulkDownloadUrlRequest
+    ) -> List[FileDownloadUrl]:
+        """
+        Fetches completed files and generates presigned URLs in a single loop.
+        Silently skips missing or non-completed files.
+        """
+        files = await self.repo.get_completed_by_ids(payload.file_ids)
+
+        expires_at = datetime.now(timezone.utc) + timedelta(
+            seconds=settings.PRESIGNED_EXPIRY_SECONDS
+        )
+
+        response_items = []
+
+        for file in files:
+            download_url = self.storage.generate_presigned_get_url(
+                file.bucket_name,
+                file.object_key,
+                settings.PRESIGNED_EXPIRY_SECONDS,
+                file.original_filename,
+                payload.inline,
+            )
+            response_items.append(
+                FileDownloadUrl(
+                    file_id=file.id, download_url=download_url, expires_at=expires_at
+                )
+            )
+
+        return response_items
 
     async def delete_file(self, file_id: uuid.UUID) -> None:
         """Look up file recors, delete the object from MinIO storage first, then

@@ -15,6 +15,16 @@ class FileRepository:
         result = await self.db.execute(select(File).where(File.id == file_id))
         return result.scalar_one_or_none()
 
+    async def get_completed_by_ids(self, file_ids: List[uuid.UUID]) -> List[File]:
+        """Fetch all completed files for a given list of UUIDs."""
+        result = await self.db.execute(
+            select(File).where(
+                File.id.in_(file_ids),
+                File.status == UploadStatus.COMPLETED,
+            )
+        )
+        return list(result.scalars().all())
+
     async def create(
         self,
         file_id: uuid.UUID,
