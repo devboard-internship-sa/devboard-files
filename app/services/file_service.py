@@ -191,7 +191,7 @@ class FileService:
 
         return file
 
-    async def get_download_url(self, file_id: uuid.UUID) -> str:
+    async def get_download_url(self, file_id: uuid.UUID, inline: bool = True) -> str:
         """Validate completed status and generate a presigned download GET URL."""
         file = await self.repo.get_by_id(file_id)
         if not file or file.status != UploadStatus.COMPLETED:
@@ -205,6 +205,8 @@ class FileService:
             file.bucket_name,
             file.object_key,
             settings.PRESIGNED_EXPIRY_SECONDS,
+            file.original_filename,
+            inline,
         )
 
     async def delete_file(self, file_id: uuid.UUID) -> None:

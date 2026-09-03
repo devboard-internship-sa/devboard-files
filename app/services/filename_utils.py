@@ -25,5 +25,5 @@ def generate_object_key(
 
     return (
         f"{entity_type}/{entity_id}/{year}/{month}/"
-        f"{file_id}_{sanitized_name}{clean_ext}"
+        f"{file_id}/{sanitized_name}{clean_ext}"
     )
