@@ -9,7 +9,7 @@ def generate_object_key(
 ) -> str:
     """
     Builds a collision-safe path:
-    {entity_type}/{entity_id}/{year}/{month}/{file_id}_{sanitized_filename}
+    {entity_type}/{entity_id}/{year}/{month}/{file_id}/{sanitized_filename}
     """
     now = datetime.now(timezone.utc)
     year = now.strftime("%Y")
