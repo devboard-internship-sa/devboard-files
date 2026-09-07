@@ -52,7 +52,9 @@ class FileRepository:
 
     async def mark_failed(self, file_id: uuid.UUID) -> None:
         await self.db.execute(
-            update(File).where(File.id == file_id).values(status=UploadStatus.FAILED)
+            update(File)
+            .where(File.id == file_id)
+            .values(status=UploadStatus.FAILED, updated_at=func.now())
         )
         await self.db.commit()
 
@@ -65,12 +67,13 @@ class FileRepository:
     ) -> Optional[File]:
         await self.db.execute(
             update(File)
-            .where(File.id == file_id)
+            .where(File.id == file_id, File.status == UploadStatus.PENDING)
             .values(
                 status=UploadStatus.COMPLETED,
                 file_size_bytes=file_size_bytes,
                 detected_content_type=detected_content_type,
                 checksum_sha256=checksum_sha256,
+                updated_at=func.now(),
             )
         )
 

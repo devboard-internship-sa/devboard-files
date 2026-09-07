@@ -33,7 +33,7 @@ class FileService:
         self.repo = FileRepository(db=db)
 
     def _process_stream_chunks(self, bucket: str, object_key: str) -> tuple[str, str]:
-        """Streams MinIO object chuncks in a single pass to compute SHA-256 and detect MIME"""
+        """Streams MinIO object chunks in a single pass to compute SHA-256 and detect MIME"""
         hasher = hashlib.sha256()
         mime_detector = magic.Magic(mime=True)
         detected_mime = None
@@ -41,10 +41,10 @@ class FileService:
         header_buffer = bytearray()
         MAGIC_BUFFER_SIZE = 4 * 1024
 
-        for chunck in self.storage.stream_object_chunks(bucket, object_key):
-            hasher.update(chunck)
+        for chunk in self.storage.stream_object_chunks(bucket, object_key):
+            hasher.update(chunk)
             if detected_mime is None:
-                header_buffer.extend(chunck)
+                header_buffer.extend(chunk)
                 if len(header_buffer) >= MAGIC_BUFFER_SIZE:
                     detected_mime = mime_detector.from_buffer(bytes(header_buffer))
 
@@ -120,8 +120,8 @@ class FileService:
 
         stat = await asyncio.to_thread(
             self.storage.stat_object,
-            bucket=file.bucket_name,
-            object_key=file.object_key,
+            file.bucket_name,
+            file.object_key,
         )
         if not stat:
             await self.repo.mark_failed(file_id)
@@ -133,8 +133,8 @@ class FileService:
         if stat.size > settings.MAX_FILE_SIZE_BYTES:
             await asyncio.to_thread(
                 self.storage.delete_object,
-                bucket=file.bucket_name,
-                object_key=file.object_key,
+                file.bucket_name,
+                file.object_key,
             )
             await self.repo.mark_failed(file_id)
             max_mb = round(settings.MAX_FILE_SIZE_BYTES / (1024 * 1024), 2)
@@ -158,8 +158,8 @@ class FileService:
         if detected_mime != file.declared_content_type:
             await asyncio.to_thread(
                 self.storage.delete_object,
-                bucket=file.bucket_name,
-                object_key=file.object_key,
+                file.bucket_name,
+                file.object_key,
             )
             await self.repo.mark_failed(file_id)
             raise HTTPException(
@@ -193,7 +193,7 @@ class FileService:
 
         return file
 
-    async def get_download_url(self, file_id: uuid.UUID, inline: bool = True) -> str:
+    async def get_download_url(self, file_id: uuid.UUID, inline: bool = False) -> str:
         """Validate completed status and generate a presigned download GET URL."""
         file = await self.repo.get_by_id(file_id)
         if not file or file.status != UploadStatus.COMPLETED:
@@ -203,11 +203,12 @@ class FileService:
             )
 
         return self.storage.generate_presigned_get_url(
-            file.bucket_name,
-            file.object_key,
-            settings.PRESIGNED_EXPIRY_SECONDS,
-            file.original_filename,
-            inline,
+            bucket=file.bucket_name,
+            object_key=file.object_key,
+            expires_seconds=settings.PRESIGNED_EXPIRY_SECONDS,
+            filename=file.original_filename,
+            content_type=file.detected_content_type,
+            inline=inline,
         )
 
     async def get_bulk_download_urls(
@@ -227,11 +228,12 @@ class FileService:
 
         for file in files:
             download_url = self.storage.generate_presigned_get_url(
-                file.bucket_name,
-                file.object_key,
-                settings.PRESIGNED_EXPIRY_SECONDS,
-                file.original_filename,
-                payload.inline,
+                bucket=file.bucket_name,
+                object_key=file.object_key,
+                expires_seconds=settings.PRESIGNED_EXPIRY_SECONDS,
+                filename=file.original_filename,
+                content_type=file.detected_content_type,
+                inline=payload.inline,
             )
             response_items.append(
                 FileDownloadUrl(
@@ -245,7 +247,7 @@ class FileService:
         """Look up file recors, delete the object from MinIO storage first, then
         remove the database row"""
         file = await self.repo.get_by_id(file_id)
-        if not file or file.status != UploadStatus.COMPLETED:
+        if not file:
             raise HTTPException(
                 detail="File not found.",
                 status_code=status.HTTP_404_NOT_FOUND,

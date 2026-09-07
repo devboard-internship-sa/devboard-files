@@ -1,13 +1,14 @@
 import json
-import urllib
 from datetime import timedelta
 from typing import Generator, List, Optional
+from urllib.parse import quote
 
 from minio import Minio, S3Error
 from minio.datatypes import Object
 from minio.deleteobjects import DeleteObject
 
 from app.config.logging import logger
+from app.schemas.mime_types import INLINE_SAFE_MIME_TYPES
 
 
 class MinioStorageService:
@@ -34,11 +35,19 @@ class MinioStorageService:
                 if isinstance(actions, str):
                     actions = [actions]
 
-                is_wildcard_principal = False
-                if principal == "*" or (
-                    isinstance(principal, dict) and principal.get("AWS") == "*"
-                ):
-                    is_wildcard_principal = True
+                principal_values = []
+                if isinstance(principal, str):
+                    principal_values = [principal]
+                elif isinstance(principal, list):
+                    principal_values = principal
+                elif isinstance(principal, dict):
+                    for v in principal.values():
+                        if isinstance(v, list):
+                            principal_values.extend(v)
+                        elif isinstance(v, str):
+                            principal_values.append(v)
+
+                is_wildcard_principal = "*" in principal_values
 
                 has_read_action = any(
                     act in ["s3:GetObject", "s3:*", "*"] for act in actions
@@ -70,22 +79,31 @@ class MinioStorageService:
         object_key: str,
         expires_seconds: int = 900,
         filename: Optional[str] = None,
+        content_type: Optional[str] = None,
         inline: bool = False,
     ) -> str:
         """
-        Generates a presigned URL for secure object downloads.
-        Overrides Content-Disposition so the downloaded file uses original_filename.
+        Generates a presigned URL for secure object downloads/previews.
+        - Enforces server-detected response-content-type.
+        - Restricts inline preview to explicitly safe MIME types.
         """
 
         extra_query_params = {}
-        if filename:
-            disposition_type = "inline" if inline else "attachment"
-            safe_filename = filename.replace('"', '\\"')
-            encoded_filename = urllib.parse.quote(filename)
 
+        safe_content_type = content_type or "application/octet-stream"
+        extra_query_params["response-content-type"] = safe_content_type
+
+        can_render_inline = inline and (safe_content_type in INLINE_SAFE_MIME_TYPES)
+        disposition_type = "inline" if can_render_inline else "attachment"
+
+        if filename:
+            safe_filename = filename.replace('"', '\\"')
+            encoded_filename = quote(filename)
             extra_query_params["response-content-disposition"] = (
                 f"{disposition_type}; filename=\"{safe_filename}\"; filename*=UTF-8''{encoded_filename}"
             )
+        else:
+            extra_query_params["response-content-disposition"] = disposition_type
 
         return self.client.presigned_get_object(
             bucket_name=bucket,
@@ -101,7 +119,21 @@ class MinioStorageService:
         try:
             return self.client.stat_object(bucket_name=bucket, object_name=object_key)
         except S3Error as e:
-            if e.code in ["NoSuchKey", "NotFound"]:
+            is_404_status = (
+                getattr(e, "response", None) is not None
+                and getattr(e.response, "status", None) == 404
+            )
+            if (
+                e.code
+                in [
+                    "NoSuchKey",
+                    "NotFound",
+                    "NoSuchBucket",
+                    "ResourceNotFound",
+                    "ObjectNotFound",
+                ]
+                or is_404_status
+            ):
                 return None
             raise e
 
@@ -113,7 +145,7 @@ class MinioStorageService:
             self.client.remove_object(bucket_name=bucket, object_name=object_key)
             return True
         except Exception as e:
-            logger.info(f"Failed to delete object '{object_key}': {e}")
+            logger.warning(f"Failed to delete object '{object_key}': {e}")
             return False
 
     def bulk_delete_objects(self, bucket: str, object_keys: List[str]) -> List[str]:

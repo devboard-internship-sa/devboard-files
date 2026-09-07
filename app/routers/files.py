@@ -147,8 +147,8 @@ async def delete_file(
 async def download_file(
     file_id: uuid.UUID,
     inline: bool = Query(
-        default=True,
-        description="If True, preview the file in browser/Swagger. If False, force download.",
+        default=False,
+        description="If true, attempts inline display (only permitted for safe types like images/PDF). Defaults to false.",
     ),
     db: AsyncSession = Depends(get_db),
     storage: MinioStorageService = Depends(get_storage_service),
