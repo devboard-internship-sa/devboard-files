@@ -109,7 +109,7 @@ async def confirm_file_upload(
     db: AsyncSession = Depends(get_db),
     storage: MinioStorageService = Depends(get_storage_service),
 ):
-    """Confirm direct client upload completion and run security scans"""
+    """Confirm direct client upload completion, run size and MIME checks"""
     file_service = FileService(db, storage)
     return await file_service.confirm_file_upload(file_id=file_id)
 

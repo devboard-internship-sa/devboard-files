@@ -100,6 +100,11 @@ class BulkDeleteByEntityRequest(BaseModel):
     entity_ids: List[uuid.UUID] = Field(..., min_length=1, max_length=100)
 
 
+class BulkDeleteResponse(BaseModel):
+    successful_count: int
+    failed_keys: List[str] = Field(default_factory=list)
+
+
 class BulkDownloadUrlRequest(BaseModel):
     file_ids: List[uuid.UUID] = Field(..., min_length=1, max_length=100)
     inline: bool = Field(default=True)

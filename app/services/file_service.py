@@ -15,6 +15,7 @@ from app.repositories.file_repository import FileRepository
 from app.schemas.files import (
     BulkDeleteByEntityRequest,
     BulkDeleteByIdsRequest,
+    BulkDeleteResponse,
     BulkDownloadUrlRequest,
     FileDownloadUrl,
     FileListResponse,
@@ -216,9 +217,17 @@ class FileService:
     ) -> List[FileDownloadUrl]:
         """
         Fetches completed files and generates presigned URLs in a single loop.
-        Silently skips missing or non-completed files.
+        Skips missing or non-completed files and logs the number of missing files.
         """
         files = await self.repo.get_completed_by_ids(payload.file_ids)
+
+        files_count = len(set(payload.file_ids))
+        missing_count = files_count - len(files)
+        if missing_count > 0:
+            logger.warning(
+                f"Bulk download: {missing_count} of {files_count} requested file(s) "
+                "were skipped (not found or not in completed status)."
+            )
 
         expires_at = datetime.now(timezone.utc) + timedelta(
             seconds=settings.PRESIGNED_EXPIRY_SECONDS
@@ -296,7 +305,9 @@ class FileService:
             offset=offset,
         )
 
-    async def bulk_delete_by_files_ids(self, payload: BulkDeleteByIdsRequest) -> None:
+    async def bulk_delete_by_files_ids(
+        self, payload: BulkDeleteByIdsRequest
+    ) -> BulkDeleteResponse:
         """
         Bulk remove objects from MinIO first, then remove successful items from DB.
         Keys that fail MinIO deletion are skipped in the DB delete to allow retries.
@@ -327,9 +338,14 @@ class FileService:
 
         await self.repo.bulk_delete_by_object_keys(successful_keys)
 
+        return BulkDeleteResponse(
+            successful_count=len(successful_keys),
+            failed_keys=failed_keys,
+        )
+
     async def bulk_delete_by_entity_ids(
         self, payload: BulkDeleteByEntityRequest
-    ) -> None:
+    ) -> BulkDeleteResponse:
         """
         Bulk remove objects belonging to entities from MinIO first,
         then remove successful items from the database.
@@ -338,7 +354,7 @@ class FileService:
             entity_type=payload.entity_type, entity_ids=payload.entity_ids
         )
         if not object_keys:
-            return
+            return BulkDeleteResponse(successful_count=0, failed_keys=[])
 
         failed_keys = await asyncio.to_thread(
             self.storage.bulk_delete_objects, settings.MINIO_BUCKET_NAME, object_keys
@@ -358,3 +374,8 @@ class FileService:
             )
 
         await self.repo.bulk_delete_by_object_keys(successful_keys)
+
+        return BulkDeleteResponse(
+            successful_count=len(successful_keys),
+            failed_keys=failed_keys,
+        )

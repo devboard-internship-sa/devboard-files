@@ -46,7 +46,7 @@ class FileRepository:
             **payload_data,
         )
         self.db.add(file)
-        await self.db.commit()
+        await self.db.flush()
         await self.db.refresh(file)
         return file
 
@@ -56,7 +56,7 @@ class FileRepository:
             .where(File.id == file_id)
             .values(status=UploadStatus.FAILED, updated_at=func.now())
         )
-        await self.db.commit()
+        await self.db.flush()
 
     async def complete_upload(
         self,
@@ -77,7 +77,7 @@ class FileRepository:
             )
         )
 
-        await self.db.commit()
+        await self.db.flush()
         return await self.get_by_id(file_id)
 
     async def find_completed_by_checksum(
@@ -94,7 +94,6 @@ class FileRepository:
 
     async def delete_file(self, file_id: uuid.UUID) -> bool:
         result = await self.db.execute(delete(File).where(File.id == file_id))
-        await self.db.commit()
         return result.rowcount > 0
 
     async def get_object_keys_by_file_ids(self, file_ids: List[uuid.UUID]) -> List[str]:
@@ -123,7 +122,6 @@ class FileRepository:
         result = await self.db.execute(
             delete(File).where(File.object_key.in_(object_keys))
         )
-        await self.db.commit()
         return result.rowcount
 
     async def list_filtered_files(
