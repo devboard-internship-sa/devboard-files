@@ -56,7 +56,7 @@ class FileRepository:
             .where(File.id == file_id)
             .values(status=UploadStatus.FAILED, updated_at=func.now())
         )
-        await self.db.flush()
+        await self.db.commit()
 
     async def complete_upload(
         self,

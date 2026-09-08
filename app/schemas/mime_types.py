@@ -18,6 +18,7 @@ ALLOWED_MIME_TYPES = {
     "application/vnd.ms-powerpoint",
     # Archives
     "application/zip",
+    "application/octet-stream",
     "application/x-zip-compressed",
 }
 
