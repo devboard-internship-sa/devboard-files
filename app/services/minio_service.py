@@ -12,8 +12,9 @@ from app.schemas.mime_types import INLINE_SAFE_MIME_TYPES
 
 
 class MinioStorageService:
-    def __init__(self, client: Minio):
+    def __init__(self, client: Minio, signer_client: Optional[Minio] = None):
         self.client = client
+        self.signer_client = signer_client or client
 
     def verify_bucket_security(self, bucket_name: str) -> None:
         """
@@ -67,7 +68,7 @@ class MinioStorageService:
         """
         Generates a presigned URL for direct client PUT uploads.
         """
-        return self.client.presigned_put_object(
+        return self.signer_client.presigned_put_object(
             bucket_name=bucket,
             object_name=object_key,
             expires=timedelta(seconds=expires_seconds),
@@ -105,7 +106,7 @@ class MinioStorageService:
         else:
             extra_query_params["response-content-disposition"] = disposition_type
 
-        return self.client.presigned_get_object(
+        return self.signer_client.presigned_get_object(
             bucket_name=bucket,
             object_name=object_key,
             expires=timedelta(seconds=expires_seconds),

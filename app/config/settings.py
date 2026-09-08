@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: SecretStr
     MINIO_BUCKET_NAME: str = Field(default="file-uploads", max_length=30)
     MINIO_SECURE: bool
+    MINIO_PUBLIC_ENDPOINT: str
 
     PRESIGNED_EXPIRY_SECONDS: int = 900
     MAX_FILE_SIZE_BYTES: int = 5 * 1024 * 1024
