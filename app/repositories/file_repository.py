@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import File, UploadStatus
+from app.schemas.entity_types import EntityType
 
 
 class FileRepository:
@@ -104,7 +105,7 @@ class FileRepository:
         return list(result.scalars().all())
 
     async def get_object_keys_by_entity_ids(
-        self, entity_type: str, entity_ids: List[uuid.UUID]
+        self, entity_type: EntityType, entity_ids: List[uuid.UUID]
     ) -> List[str]:
         """Fetch distinct object keys for the given entity_type and entity_ids."""
         result = await self.db.execute(
@@ -126,7 +127,7 @@ class FileRepository:
 
     async def list_filtered_files(
         self,
-        entity_type: str,
+        entity_type: EntityType,
         entity_id: uuid.UUID,
         uploader_id: Optional[uuid.UUID] = None,
         status: Optional[UploadStatus] = UploadStatus.COMPLETED,

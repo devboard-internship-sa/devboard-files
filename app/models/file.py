@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.config.database import Base
+from app.schemas.entity_types import EntityType
 
 
 class UploadStatus(str, enum.Enum):
@@ -48,7 +49,7 @@ class File(Base):
         index=True,
     )
 
-    entity_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    entity_type: Mapped[EntityType] = mapped_column(String(50), nullable=False)
     entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     uploader_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False, index=True

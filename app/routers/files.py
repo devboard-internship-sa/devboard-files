@@ -9,6 +9,7 @@ from app.config.database import get_db
 from app.config.internal import verify_internal_service_key
 from app.config.minio import get_storage_service
 from app.models.file import UploadStatus
+from app.schemas.entity_types import EntityType
 from app.schemas.files import (
     BulkDownloadUrlRequest,
     FileDownloadUrl,
@@ -29,7 +30,7 @@ router = APIRouter(
 
 @router.get("", response_model=FileListResponse, status_code=status.HTTP_200_OK)
 async def list_files(
-    entity_type: str = Query(
+    entity_type: EntityType = Query(
         ...,
         description="Filter by owner entity type (e.g., 'ticket', 'comment')",
     ),
