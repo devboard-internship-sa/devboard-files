@@ -12,6 +12,7 @@ from app.config.logging import logger
 from app.config.settings import settings
 from app.models import UploadStatus
 from app.repositories.file_repository import FileRepository
+from app.schemas.entity_types import EntityType
 from app.schemas.files import (
     BulkDeleteByEntityRequest,
     BulkDeleteByIdsRequest,
@@ -281,7 +282,7 @@ class FileService:
 
     async def list_filtered_files(
         self,
-        entity_type: str,
+        entity_type: EntityType,
         entity_id: uuid.UUID,
         uploader_id: Optional[uuid.UUID] = None,
         status: Optional[UploadStatus] = UploadStatus.COMPLETED,

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.config.settings import settings
 from app.models import UploadStatus
+from app.schemas.entity_types import EntityType
 from app.schemas.mime_types import ALLOWED_MIME_TYPES
 
 SAFE_FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
@@ -16,7 +17,7 @@ SAFE_FILENAME_REGEX = re.compile(r"^[a-zA-Z0-9._-]+$")
 class FileUploadRequest(BaseModel):
     original_filename: str = Field(..., max_length=255)
     declared_content_type: str = Field(..., max_length=100)
-    entity_type: str = Field(..., max_length=50)
+    entity_type: EntityType = Field(..., max_length=50)
     entity_id: uuid.UUID
     uploader_id: uuid.UUID
     declared_size_bytes: int = Field(
@@ -72,7 +73,7 @@ class FileRead(BaseModel):
     detected_content_type: Optional[str] = None
     file_size_bytes: Optional[int] = None
     status: UploadStatus
-    entity_type: str
+    entity_type: EntityType
     entity_id: uuid.UUID
     uploader_id: uuid.UUID
     metadata: Dict[str, Any] = Field(
@@ -96,7 +97,7 @@ class BulkDeleteByIdsRequest(BaseModel):
 
 
 class BulkDeleteByEntityRequest(BaseModel):
-    entity_type: str = Field(..., max_length=50)
+    entity_type: EntityType = Field(..., max_length=50)
     entity_ids: List[uuid.UUID] = Field(..., min_length=1, max_length=100)
 
 
