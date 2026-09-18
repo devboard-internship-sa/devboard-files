@@ -187,7 +187,7 @@ class FileService:
     async def get_file_data(self, file_id: uuid.UUID) -> FileRead:
         """Fetch metadata for a file record by its ID."""
         file = await self.repo.get_by_id(file_id)
-        if not file or file.status != UploadStatus.COMPLETED:
+        if not file:
             raise HTTPException(
                 detail="File not found.",
                 status_code=status.HTTP_404_NOT_FOUND,
