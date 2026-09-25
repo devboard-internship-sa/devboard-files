@@ -27,12 +27,54 @@ from app.schemas.files import (
 from app.services.filename_utils import generate_object_key
 from app.services.minio_service import MinioStorageService
 
+# OOXML formats (.docx/.xlsx/.pptx) are ZIP archives — python-magic sees them as application/zip.
+_OOXML_MIMES = frozenset(
+    {
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    }
+)
+_ZIP_MIMES = frozenset({"application/zip", "application/x-zip-compressed"})
+
+# Legacy OLE2/CFB Office formats (.doc/.xls/.ppt).
+_OLE2_DECLARED = frozenset(
+    {
+        "application/msword",
+        "application/vnd.ms-excel",
+        "application/vnd.ms-powerpoint",
+    }
+)
+# libmagic may return one of these generic compound-file types instead of
+# the specific Office subtype, depending on the libmagic version/database.
+_OLE2_GENERIC = frozenset(
+    {
+        "application/vnd.ms-office",
+        "application/x-ole-storage",
+        "application/x-cfb",
+        "application/CDFV2",
+        "application/CDFV2-unknown",
+        "application/CDFV2-corrupt",
+        "application/octet-stream",
+    }
+)
+
 
 class FileService:
     def __init__(self, db: AsyncSession, storage: MinioStorageService):
         self.db = db
         self.storage = storage
         self.repo = FileRepository(db=db)
+
+    @staticmethod
+    def _refine_mime(detected: str, declared: str) -> str:
+        # OOXML (.docx/.xlsx/.pptx): ZIP container detected, OOXML type declared
+        if detected in _ZIP_MIMES and declared in _OOXML_MIMES:
+            return declared
+        # Legacy Office (.doc/.xls/.ppt): OLE2/CFB container detected, specific Office type declared
+        if detected in _OLE2_GENERIC and declared in _OLE2_DECLARED:
+            return declared
+        return detected
 
     def _process_stream_chunks(self, bucket: str, object_key: str) -> tuple[str, str]:
         """Streams MinIO object chunks in a single pass to compute SHA-256 and detect MIME"""
@@ -156,6 +198,8 @@ class FileService:
                 detail=f"Failed to process object stream: {str(exc)}",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+        detected_mime = self._refine_mime(detected_mime, file.declared_content_type)
 
         if detected_mime != file.declared_content_type:
             await asyncio.to_thread(
